@@ -27,7 +27,7 @@ Only previously successful server origins are saved in UserDefaults. Passwords, 
 
 ## Build
 
-On a Mac with Xcode 16 or later, open OpenLIMS.xcodeproj, select the OpenLIMS scheme and an iOS simulator, and run. For an iPhone or TestFlight, configure signing and replace the placeholder bundle identifier (com.example.openlims) with your registered identifier. An unsigned simulator build can also be run by a macOS CI runner:
+On a Mac with Xcode 16 or later, open OpenLIMS.xcodeproj, select the OpenLIMS scheme and an iOS simulator, and run. For an iPhone or TestFlight, configure signing and register the proposed bundle identifier (com.mokey2002.openlims) with your Apple Developer account, or change it consistently in the Xcode project and codemagic.yaml. An unsigned simulator build can also be run by a macOS CI runner:
 
 ```sh
 xcodebuild -project OpenLIMS.xcodeproj -scheme OpenLIMS -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
@@ -47,3 +47,13 @@ Use test accounts and non-production sample data on two distinct HTTPS installat
 - Open the demo and make local changes; verify no request to a laboratory is made.
 
 These checks require a real iOS build and test servers; this document does not assert they have passed.
+
+## TestFlight without a Mac
+
+1. Register the explicit app ID com.mokey2002.openlims in Apple Developer and create an iOS app record with that bundle ID in App Store Connect.
+2. Add this repository to Codemagic as a native iOS application. Use your existing App Store Connect key; its integration name must match the codemagic.yaml value (codemagic).
+3. In Codemagic code signing identities, ensure a matching Apple Distribution certificate and App Store provisioning profile are available. Do not commit private keys or signing files.
+4. Run the OpenLIMS iOS - TestFlight workflow from the feature branch. It uses the project build counter; if reusing an app with uploaded builds or resetting the counter, adjust the number to exceed the latest existing build.
+5. When Apple processes the build, answer any required export compliance questions, add it to an internal TestFlight group and install via TestFlight.
+
+The workflow uploads the IPA but does not submit for public App Store review or external beta review. The privacy manifest declares app-specific UserDefaults access; review privacy disclosures and export compliance before public distribution. A successful build, signing and device acceptance test are still required.
