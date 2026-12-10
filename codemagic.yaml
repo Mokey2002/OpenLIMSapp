@@ -5,7 +5,7 @@ workflows:
     instance_type: mac_mini_m2
     integrations:
       # Match the name of the existing API key in Codemagic Team integrations.
-      app_store_connect: "Flip Streets Distribution1"
+      app_store_connect: "Flip Streets Signing"
     environment:
       ios_signing:
         distribution_type: app_store
