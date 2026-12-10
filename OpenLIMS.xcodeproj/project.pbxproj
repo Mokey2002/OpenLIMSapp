@@ -14,6 +14,7 @@
         A10000000000000000000006 /* NewSampleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000006 /* NewSampleView.swift */; };
         A10000000000000000000007 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000007 /* Assets.xcassets */; };
         A10000000000000000000009 /* LabWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000009 /* LabWorkspace.swift */; };
+        A10000000000000000000010 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000010 /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -26,6 +27,7 @@
         A20000000000000000000007 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
         A20000000000000000000008 /* OpenLIMS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OpenLIMS.app; sourceTree = BUILT_PRODUCTS_DIR; };
         A20000000000000000000009 /* LabWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabWorkspace.swift; sourceTree = "<group>"; };
+        A20000000000000000000010 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -54,6 +56,7 @@
                 A20000000000000000000005 /* SampleDetailView.swift */,
                 A20000000000000000000006 /* NewSampleView.swift */,
                 A20000000000000000000007 /* Assets.xcassets */,
+                A20000000000000000000010 /* PrivacyInfo.xcprivacy */,
             );
             path = OpenLIMS;
             sourceTree = "<group>";
@@ -127,7 +130,7 @@
         A70000000000000000000002 /* Resources */ = {
             isa = PBXResourcesBuildPhase;
             buildActionMask = 2147483647;
-            files = (A10000000000000000000007 /* Assets.xcassets in Resources */);
+            files = (A10000000000000000000007 /* Assets.xcassets in Resources */, A10000000000000000000010 /* PrivacyInfo.xcprivacy in Resources */);
             runOnlyForDeploymentPostprocessing = 0;
         };
 /* End PBXResourcesBuildPhase section */
@@ -173,7 +176,7 @@
                 INFOPLIST_KEY_UILaunchScreen_Generation = YES;
                 INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
                 MARKETING_VERSION = 0.2.0;
-                PRODUCT_BUNDLE_IDENTIFIER = com.example.openlims;
+                PRODUCT_BUNDLE_IDENTIFIER = com.mokey2002.openlims;
                 PRODUCT_NAME = "$(TARGET_NAME)";
                 SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
                 SUPPORTS_MACCATALYST = NO;
@@ -196,7 +199,7 @@
                 INFOPLIST_KEY_UILaunchScreen_Generation = YES;
                 INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
                 MARKETING_VERSION = 0.2.0;
-                PRODUCT_BUNDLE_IDENTIFIER = com.example.openlims;
+                PRODUCT_BUNDLE_IDENTIFIER = com.mokey2002.openlims;
                 PRODUCT_NAME = "$(TARGET_NAME)";
                 SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
                 SUPPORTS_MACCATALYST = NO;

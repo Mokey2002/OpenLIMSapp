@@ -1,0 +1,41 @@
+workflows:
+  openlims-testflight:
+    name: OpenLIMS iOS - TestFlight
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    integrations:
+      # Match the name of the existing API key in Codemagic Team integrations.
+      app_store_connect: codemagic
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.mokey2002.openlims
+      xcode: latest
+    scripts:
+      - name: Set unique build number
+        script: |
+          set -eu
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+          project = Path("OpenLIMS.xcodeproj/project.pbxproj")
+          number = int(os.environ["PROJECT_BUILD_NUMBER"])
+          text, count = re.subn(r"CURRENT_PROJECT_VERSION = [^;]+;", f"CURRENT_PROJECT_VERSION = {number};", project.read_text())
+          assert count == 2, "Expected Debug and Release build settings"
+          project.write_text(text)
+          PY
+      - name: Apply App Store signing profiles
+        script: xcode-project use-profiles
+      - name: Archive and export IPA
+        script: |
+          xcode-project build-ipa --project "$CM_BUILD_DIR/OpenLIMS.xcodeproj" --scheme OpenLIMS
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        # Upload the build; assign it to internal testers manually in App Store Connect.
+        submit_to_testflight: false
+        submit_to_app_store: false
