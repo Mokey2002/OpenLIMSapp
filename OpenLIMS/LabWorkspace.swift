@@ -412,9 +412,11 @@ private struct LabSignInView: View {
                     SecureField("Password", text: $password)
                         .textContentType(.password)
                     Button {
+                        let enteredAddress = address
+                        let enteredUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
                         let enteredPassword = password
                         password = ""
-                        Task { await workspace.signIn(address: address, username: username, password: enteredPassword) }
+                        Task { await workspace.signIn(address: enteredAddress, username: enteredUsername, password: enteredPassword) }
                     } label: {
                         if workspace.isBusy { ProgressView() }
                         else { Text("Sign in") }
