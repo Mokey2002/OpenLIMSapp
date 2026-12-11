@@ -320,6 +320,39 @@ final class LabWorkspace {
     }
 }
 
+// Public informational pages remain accessible without a laboratory account.
+private enum OpenLIMSWebsite {
+    static let about = URL(string: "https://mokey2002.github.io/OpenLIMSapp/")!
+    static let support = URL(string: "https://mokey2002.github.io/OpenLIMSapp/support.html")!
+    static let privacy = URL(string: "https://mokey2002.github.io/OpenLIMSapp/privacy.html")!
+}
+
+private struct OpenLIMSWebsiteLinks: View {
+    var body: some View {
+        Link(destination: OpenLIMSWebsite.about) {
+            Label("About OpenLIMS", systemImage: "info.circle")
+        }
+        Link(destination: OpenLIMSWebsite.support) {
+            Label("Help and Support", systemImage: "questionmark.circle")
+        }
+        Link(destination: OpenLIMSWebsite.privacy) {
+            Label("Privacy Policy", systemImage: "hand.raised")
+        }
+    }
+}
+
+private struct OpenLIMSWebsiteMenu: View {
+    var body: some View {
+        Menu {
+            OpenLIMSWebsiteLinks()
+        } label: {
+            Label("About and support", systemImage: "ellipsis.circle")
+                .labelStyle(.iconOnly)
+        }
+        .accessibilityLabel("About, support and privacy")
+    }
+}
+
 struct LabHomeView: View {
     @State private var workspace = LabWorkspace()
     @State private var demo = false
@@ -348,6 +381,7 @@ private struct DemoWorkspaceView: View {
                 Label("Fictional demo", systemImage: "flask")
                     .font(.caption.bold())
                 Spacer()
+                OpenLIMSWebsiteMenu()
                 Button("Exit demo", action: exit)
             }
             .padding()
@@ -435,6 +469,9 @@ private struct LabSignInView: View {
                 } footer: {
                     Text("Demo records are stored only on this device and are never uploaded to a laboratory.")
                 }
+                Section("About and support") {
+                    OpenLIMSWebsiteLinks()
+                }
             }
             .disabled(workspace.isBusy)
             .navigationTitle("OpenLIMS")
@@ -490,6 +527,9 @@ private struct LiveSamplesView: View {
                     Text(workspace.appliedSearch.isEmpty ? "Samples" : "Results for \(workspace.appliedSearch)")
                 } footer: {
                     Text("\(workspace.samples.count) of \(workspace.total) records loaded")
+                }
+                Section("About and support") {
+                    OpenLIMSWebsiteLinks()
                 }
             }
             .navigationTitle("Samples")
