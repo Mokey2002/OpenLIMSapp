@@ -71,7 +71,52 @@ struct LabTokens: Decodable {
 }
 
 struct LabUser: Decodable {
+    let id: Int?
     let username: String
+}
+
+struct LabProject: Decodable, Identifiable, Equatable {
+    let id: Int
+    let code: String
+    let name: String
+
+    var title: String { name == code ? name : "\(name) (\(code))" }
+}
+
+enum LiveSampleStatus: String, CaseIterable {
+    case received = "RECEIVED"
+    case inProgress = "IN_PROGRESS"
+    case qualityControl = "QC"
+    case reported = "REPORTED"
+    case cancelled = "CANCELLED"
+    case archived = "ARCHIVED"
+
+    var title: String {
+        switch self {
+        case .received: "Received"
+        case .inProgress: "In progress"
+        case .qualityControl: "QC"
+        case .reported: "Reported"
+        case .cancelled: "Cancelled"
+        case .archived: "Archived"
+        }
+    }
+}
+
+struct LiveSampleQuery: Equatable {
+    var search = ""
+    var project: LabProject?
+    var status: LiveSampleStatus?
+    var assigneeID: Int?
+
+    var queryItems: [URLQueryItem] {
+        var items: [URLQueryItem] = []
+        if !search.isEmpty { items.append(URLQueryItem(name: "search", value: search)) }
+        if let project { items.append(URLQueryItem(name: "project", value: String(project.id))) }
+        if let status { items.append(URLQueryItem(name: "status", value: status.rawValue)) }
+        if let assigneeID { items.append(URLQueryItem(name: "assigned_to", value: String(assigneeID))) }
+        return items
+    }
 }
 
 struct LiveSample: Decodable, Identifiable {
@@ -85,6 +130,8 @@ struct LiveSample: Decodable, Identifiable {
     let assignedToUsername: String?
     let createdAt: String?
 
+    var statusTitle: String { LiveSampleStatus(rawValue: status)?.title ?? status }
+
     enum CodingKeys: String, CodingKey {
         case id, status
         case sampleID = "sample_id"
@@ -97,16 +144,10 @@ struct LiveSample: Decodable, Identifiable {
     }
 }
 
-struct LiveSamplePage: Decodable {
-    let results: [LiveSample]
+struct LabPage<Record: Decodable>: Decodable {
+    let results: [Record]
     let next: String?
     let count: Int
-
-    init(results: [LiveSample], next: String?, count: Int) {
-        self.results = results
-        self.next = next
-        self.count = count
-    }
 }
 
 @MainActor
@@ -202,16 +243,37 @@ final class LabAPI {
         return data
     }
 
-    func samples(search: String, page: Int) async throws -> LiveSamplePage {
-        var query = [URLQueryItem(name: "page", value: String(page)),
-                     URLQueryItem(name: "page_size", value: "50")]
-        if !search.isEmpty { query.append(URLQueryItem(name: "search", value: search)) }
-        let data = try await authorized("/api/samples/", query: query)
-        // Older installations may return an unpaginated list.
-        if let list = try? JSONDecoder().decode([LiveSample].self, from: data) {
-            return LiveSamplePage(results: list, next: nil, count: list.count)
+    func samples(matching query: LiveSampleQuery, page: Int) async throws -> LabPage<LiveSample> {
+        try await records("/api/samples/", page: page, pageSize: 50, filters: query.queryItems)
+    }
+
+    func projects() async throws -> [LabProject] {
+        var page = 1
+        var projects: [LabProject] = []
+        var ids: Set<LabProject.ID> = []
+        while true {
+            let result: LabPage<LabProject> = try await records("/api/projects/", page: page, pageSize: 200)
+            let additions = result.results.filter { ids.insert($0.id).inserted }
+            projects.append(contentsOf: additions)
+            if result.next == nil { return projects }
+            guard !additions.isEmpty else { throw LabError.invalidResponse }
+            page += 1
         }
-        return try decode(LiveSamplePage.self, from: data)
+    }
+
+    private func records<Record: Decodable>(_ path: String, page: Int, pageSize: Int,
+                                             filters: [URLQueryItem] = []) async throws -> LabPage<Record> {
+        let query = [
+            URLQueryItem(name: "page", value: String(page)),
+            URLQueryItem(name: "page_size", value: String(pageSize))
+        ] + filters
+        // Each page is requested from the signed-in server, using the same filters.
+        let data = try await authorized(path, query: query)
+        // Older installations may return an unpaginated list.
+        if let list = try? JSONDecoder().decode([Record].self, from: data) {
+            return LabPage(results: list, next: nil, count: list.count)
+        }
+        return try decode(LabPage<Record>.self, from: data)
     }
 }
 
@@ -221,12 +283,14 @@ final class LabWorkspace {
     private(set) var server: LabServer?
     private(set) var user: LabUser?
     private(set) var samples: [LiveSample] = []
+    private(set) var projects: [LabProject] = []
     private(set) var savedServers: [String] = UserDefaults.standard.stringArray(forKey: "openlims.servers") ?? []
     private(set) var isBusy = false
     private(set) var hasMore = false
     private(set) var total = 0
-    private(set) var appliedSearch = ""
-    var error: String?
+    private(set) var query = LiveSampleQuery()
+    private(set) var error: String?
+    private(set) var projectsError: String?
     private var page = 0
     private var api: LabAPI?
 
@@ -250,7 +314,9 @@ final class LabWorkspace {
                 client.close()
                 throw error
             }
-            await fetch(reset: true, search: "")
+            query = LiveSampleQuery(assigneeID: user?.id)
+            await fetch(reset: true)
+            await fetchProjects()
         } catch { self.error = error.localizedDescription }
     }
 
@@ -271,27 +337,50 @@ final class LabWorkspace {
         server = nil
         user = nil
         samples = []
+        projects = []
+        projectsError = nil
         page = 0
         total = 0
         hasMore = false
-        appliedSearch = ""
+        query = LiveSampleQuery()
     }
 
-    func search(_ query: String) async {
+    func search(_ selection: LiveSampleQuery) async {
         guard !isBusy else { return }
         isBusy = true
         defer { isBusy = false }
-        await fetch(reset: true, search: query.trimmingCharacters(in: .whitespacesAndNewlines))
+        query = selection
+        query.search = query.search.trimmingCharacters(in: .whitespacesAndNewlines)
+        await fetch(reset: true)
+    }
+
+    func reloadProjects() async {
+        guard !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
+        await fetchProjects()
     }
 
     func loadMore() async {
         guard !isBusy, hasMore else { return }
         isBusy = true
         defer { isBusy = false }
-        await fetch(reset: false, search: appliedSearch)
+        await fetch(reset: false)
     }
 
-    private func fetch(reset: Bool, search: String) async {
+    private func fetchProjects() async {
+        guard let api else { return }
+        do {
+            projects = try await api.projects()
+            projectsError = nil
+        } catch LabError.sessionExpired {
+            endExpiredSession()
+        } catch {
+            projectsError = error.localizedDescription
+        }
+    }
+
+    private func fetch(reset: Bool) async {
         guard let api else { return }
         error = nil
         if reset {
@@ -299,32 +388,33 @@ final class LabWorkspace {
             page = 0
             total = 0
             hasMore = false
-            appliedSearch = search
         }
         do {
             let requestedPage = page + 1
-            let result = try await api.samples(search: search, page: requestedPage)
+            let result = try await api.samples(matching: query, page: requestedPage)
             var ids = Set(samples.map(\.id))
             samples.append(contentsOf: result.results.filter { ids.insert($0.id).inserted })
             page = requestedPage
             total = result.count
-            // Construct the next request ourselves, never trust a URL returned
-            // by the server as a destination for bearer credentials.
             hasMore = result.next != nil && !result.results.isEmpty
         } catch LabError.sessionExpired {
-            clearSession()
-            error = LabError.sessionExpired.localizedDescription
+            endExpiredSession()
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    private func endExpiredSession() {
+        clearSession()
+        error = LabError.sessionExpired.localizedDescription
     }
 }
 
 // Public informational pages remain accessible without a laboratory account.
 private enum OpenLIMSWebsite {
-    static let about = URL(string: "https://mokey2002.github.io/OpenLIMSapp/")!
-    static let support = URL(string: "https://mokey2002.github.io/OpenLIMSapp/support.html")!
-    static let privacy = URL(string: "https://mokey2002.github.io/OpenLIMSapp/privacy.html")!
+    static let about = URL(string: "https://mokey2002.github.io/OpenLIMS/")!
+    static let support = about.appendingPathComponent("support.html")
+    static let privacy = about.appendingPathComponent("privacy.html")
 }
 
 private struct OpenLIMSWebsiteLinks: View {
@@ -483,7 +573,9 @@ private struct LiveSamplesView: View {
     let workspace: LabWorkspace
     let server: LabServer
     let user: LabUser
-    @State private var query = ""
+    @State private var searchText = ""
+
+    private var isMyWork: Bool { workspace.query.assigneeID != nil }
 
     var body: some View {
         NavigationStack {
@@ -494,15 +586,58 @@ private struct LiveSamplesView: View {
                 } footer: {
                     Text("Live laboratory workspace · Read-only")
                 }
+
+                if let userID = user.id {
+                    Picker("Workspace", selection: Binding(
+                        get: { isMyWork },
+                        set: { assigned in changeQuery { $0.assigneeID = assigned ? userID : nil } }
+                    )) {
+                        Text("My Work").tag(true)
+                        Text("All Samples").tag(false)
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(workspace.isBusy)
+                }
+
+                if isMyWork && !workspace.projects.isEmpty {
+                    Section("Projects") {
+                        ForEach(workspace.projects.prefix(6)) { project in
+                            Button {
+                                searchText = ""
+                                Task { await workspace.search(LiveSampleQuery(project: project)) }
+                            } label: {
+                                Label(project.title, systemImage: "folder")
+                            }
+                        }
+                    }
+                    .disabled(workspace.isBusy)
+                }
+
+                filters
+
                 if let error = workspace.error {
                     Section {
                         Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
-                        Button("Retry search") { Task { await workspace.search(workspace.appliedSearch) } }
+                        Button("Retry loading samples") {
+                            Task {
+                                if workspace.hasMore {
+                                    await workspace.loadMore()
+                                } else {
+                                    await workspace.search(workspace.query)
+                                }
+                            }
+                        }
+                        .disabled(workspace.isBusy)
                     }
                 }
+
                 Section {
                     if workspace.samples.isEmpty && !workspace.isBusy && workspace.error == nil {
-                        ContentUnavailableView("No samples", systemImage: "testtube.2", description: Text("No accessible records match this search."))
+                        ContentUnavailableView(
+                            isMyWork ? "No assigned samples found" : "No samples found",
+                            systemImage: "testtube.2",
+                            description: Text("No accessible records match the selected filters.")
+                        )
                     }
                     ForEach(workspace.samples) { sample in
                         NavigationLink {
@@ -512,7 +647,7 @@ private struct LiveSamplesView: View {
                                 Text(sample.sampleID).font(.headline)
                                 Text([sample.sampleType, sample.projectName].compactMap { $0 }.joined(separator: " · "))
                                     .font(.subheadline).foregroundStyle(.secondary)
-                                Text(sample.status).font(.caption.weight(.medium))
+                                Text(sample.statusTitle).font(.caption.weight(.medium))
                                     .foregroundStyle(Color.accentColor)
                             }
                             .padding(.vertical, 4)
@@ -524,7 +659,7 @@ private struct LiveSamplesView: View {
                             .disabled(workspace.isBusy)
                     }
                 } header: {
-                    Text(workspace.appliedSearch.isEmpty ? "Samples" : "Results for \(workspace.appliedSearch)")
+                    Text(isMyWork ? "Assigned to me" : "Samples")
                 } footer: {
                     Text("\(workspace.samples.count) of \(workspace.total) records loaded")
                 }
@@ -532,21 +667,65 @@ private struct LiveSamplesView: View {
                     OpenLIMSWebsiteLinks()
                 }
             }
-            .navigationTitle("Samples")
-            .searchable(text: $query, prompt: "Search by sample ID")
-            .onSubmit(of: .search) { Task { await workspace.search(query) } }
-            .onChange(of: query) { _, value in
-                if value.isEmpty && !workspace.appliedSearch.isEmpty {
-                    Task { await workspace.search("") }
-                }
+            .navigationTitle(isMyWork ? "My Work" : "Samples")
+            .searchable(text: $searchText, prompt: "Search by sample ID")
+            .onSubmit(of: .search) { changeQuery { $0.search = searchText } }
+            .onChange(of: searchText) { _, _ in clearSearchIfNeeded() }
+            .onChange(of: workspace.isBusy) { _, _ in clearSearchIfNeeded() }
+            .refreshable {
+                await workspace.search(workspace.query)
             }
-            .refreshable { await workspace.search(query) }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Switch lab") { workspace.signOut() }
                         .disabled(workspace.isBusy)
                 }
             }
+        }
+    }
+
+    private var filters: some View {
+        Section("Filters") {
+            Picker("Project", selection: Binding(
+                get: { workspace.query.project?.id },
+                set: { id in changeQuery { $0.project = workspace.projects.first { $0.id == id } } }
+            )) {
+                Text("All projects").tag(nil as Int?)
+                ForEach(workspace.projects) { project in
+                    Text(project.title).tag(project.id as Int?)
+                }
+            }
+            .disabled(workspace.isBusy || workspace.projects.isEmpty)
+
+            Picker("Status", selection: Binding(
+                get: { workspace.query.status },
+                set: { status in changeQuery { $0.status = status } }
+            )) {
+                Text("All statuses").tag(nil as LiveSampleStatus?)
+                ForEach(LiveSampleStatus.allCases, id: \.self) { status in
+                    Text(status.title).tag(status as LiveSampleStatus?)
+                }
+            }
+            .disabled(workspace.isBusy)
+
+            if let error = workspace.projectsError {
+                Label("Projects unavailable. \(error)", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.secondary)
+                Button("Reload projects") { Task { await workspace.reloadProjects() } }
+                    .disabled(workspace.isBusy)
+            }
+        }
+    }
+
+    private func changeQuery(_ update: (inout LiveSampleQuery) -> Void) {
+        var query = workspace.query
+        update(&query)
+        Task { await workspace.search(query) }
+    }
+
+    private func clearSearchIfNeeded() {
+        if !workspace.isBusy && searchText.isEmpty && !workspace.query.search.isEmpty {
+            changeQuery { $0.search = "" }
         }
     }
 }
@@ -559,7 +738,7 @@ private struct LiveSampleDetail: View {
             Section("Sample") {
                 LabeledContent("Sample ID", value: sample.sampleID)
                 LabeledContent("Type", value: sample.sampleType ?? "—")
-                LabeledContent("Status", value: sample.status)
+                LabeledContent("Status", value: sample.statusTitle)
                 LabeledContent("Project", value: sample.projectName ?? "—")
             }
             Section("Storage and assignment") {
